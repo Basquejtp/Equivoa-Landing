@@ -179,7 +179,10 @@ function prefsToQuery(prefs){
 const SB_CONFIGURED = typeof window.EQUIVOA_SUPABASE_URL === 'string'
   && window.EQUIVOA_SUPABASE_URL
   && window.EQUIVOA_SUPABASE_URL !== 'YOUR_SUPABASE_URL'
-  && typeof supabase !== 'undefined';
+  && typeof window.EQUIVOA_SUPABASE_ANON_KEY === 'string'
+  && window.EQUIVOA_SUPABASE_ANON_KEY.length > 0
+  && typeof supabase !== 'undefined'
+  && typeof supabase.createClient === 'function';
 
 const sb = SB_CONFIGURED
   ? supabase.createClient(window.EQUIVOA_SUPABASE_URL, window.EQUIVOA_SUPABASE_ANON_KEY)
@@ -249,7 +252,7 @@ async function sendMagicLink(email, role){
     const { error } = await sb.auth.signInWithOtp({
       email,
       options: {
-        emailRedirectTo: location.origin + '/account.html',
+        emailRedirectTo: new URL(location.pathname, location.origin).toString(),
         data: { role }
       }
     });
@@ -810,23 +813,31 @@ async function initProfilePage(){
 /* ============================================================
    ACCOUNT PAGE - passwordless sign-in / signed-in state
 ============================================================ */
+function escapeAccountText(value){
+  return String(value || '').replace(/[&<>"']/g, char => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  })[char]);
+}
+
 async function initAccountPage(){
   const root = document.getElementById('accountRoot');
   if(!root) return;
 
   if(!sb){
     root.innerHTML = `
-      <h2>Accounts aren't switched on yet</h2>
-      <p>This site's owner hasn't connected a database yet, so sign-in isn't live. Nothing's broken. Check back soon.</p>`;
+      <h2>Sign-in is temporarily unavailable</h2>
+      <p>Account sign-in hasn't been connected yet. Please try again later.</p>`;
     return;
   }
 
   const session = await getSession();
   if(session){
+    const email = escapeAccountText(session.user.email);
+    const role = escapeAccountText(session.user.user_metadata?.role || 'rider');
     root.innerHTML = `
       <h2>You're signed in</h2>
-      <div class="signed-in-row"><span>Email</span><b>${session.user.email}</b></div>
-      <div class="signed-in-row"><span>Role</span><b>${(session.user.user_metadata && session.user.user_metadata.role) || 'rider'}</b></div>
+      <div class="signed-in-row"><span>Email</span><b>${email}</b></div>
+      <div class="signed-in-row"><span>Role</span><b>${role}</b></div>
       <div class="hero-ctas" style="margin-top:24px;">
         <a href="profile.html" class="btn-primary">View your profile</a>
         <a href="#" id="signOutBtn" class="btn-secondary">Sign out</a>
@@ -837,35 +848,52 @@ async function initAccountPage(){
 
   root.innerHTML = `
     <h2>Sign in or create an account</h2>
-    <p>Same form either way. If it's your first time, this creates your account too.</p>
+    <p>Enter your email and we'll send you a secure sign-in link.</p>
     <form id="magicLinkForm">
       <label for="acctEmail">Email address</label>
-      <input id="acctEmail" type="email" placeholder="you@email.com" required>
+      <input id="acctEmail" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@email.com" required>
       <label>I am a...</label>
       <div class="role-pick">
         <label><input type="radio" name="acctRole" value="rider" checked style="margin-right:6px;">Rider / owner</label>
         <label><input type="radio" name="acctRole" value="yard" style="margin-right:6px;">Yard</label>
         <label><input type="radio" name="acctRole" value="coach" style="margin-right:6px;">Coach</label>
       </div>
-      <button type="submit" class="btn-primary" style="width:100%;">Send magic link</button>
+      <button type="submit" class="btn-primary" style="width:100%;">Email me a sign-in link</button>
     </form>
-    <div class="account-note">We'll email you a one-time sign-in link. No password is ever created or stored.</div>`;
+    <p id="accountStatus" class="account-note" role="status" aria-live="polite"></p>
+    <div class="account-note">No password is needed. The sign-in email is sent securely through your configured email provider.</div>`;
+
+  const status = document.getElementById('accountStatus');
+  const params = new URLSearchParams(location.search);
+  const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const authError = params.get('error_description') || params.get('error')
+    || hashParams.get('error_description') || hashParams.get('error');
+  if(authError){
+    status.textContent = 'That sign-in link could not be verified. Request a fresh link and try again.';
+  }
 
   document.getElementById('magicLinkForm').addEventListener('submit', async (e)=>{
     e.preventDefault();
-    const btn = e.target.querySelector('button');
-    const email = document.getElementById('acctEmail').value;
-    const role = e.target.querySelector('input[name="acctRole"]:checked').value;
-    btn.textContent = 'Sending…';
+    const form = e.currentTarget;
+    const btn = form.querySelector('button');
+    const email = document.getElementById('acctEmail').value.trim();
+    const role = form.querySelector('input[name="acctRole"]:checked')?.value || 'rider';
     btn.disabled = true;
+    btn.textContent = 'Sending…';
+    status.textContent = '';
+
     const result = await sendMagicLink(email, role);
     if(result.ok){
-      root.innerHTML = `<h2>Check your email</h2><p>We've sent a sign-in link to <b>${email}</b>. Click it and you'll land back here, signed in.</p>`;
-    } else {
-      btn.textContent = 'Send magic link';
-      btn.disabled = false;
-      root.querySelector('.account-note').textContent = 'Something went wrong sending that. Double check the email and try again.';
+      status.textContent = 'Check your inbox for a secure sign-in link. It will return you to this page.';
+      btn.textContent = 'Link sent';
+      return;
     }
+
+    btn.disabled = false;
+    btn.textContent = 'Email me a sign-in link';
+    status.textContent = result.error?.message
+      ? 'We could not send that email. Please check the address and try again.'
+      : 'Email sign-in is not available right now. Please try again later.';
   });
 }
 
