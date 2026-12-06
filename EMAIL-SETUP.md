@@ -33,7 +33,7 @@ In Supabase **Authentication → Email Templates**, make sure the magic-link tem
 
 ## 4. Keep account email separate from marketing
 
-A successful account sign-in uses Supabase Auth. It does not automatically add the person to a Brevo marketing list. Only connect account sign-ups to a marketing list after adding a clear, optional consent checkbox and recording that consent. The repository's waitlist/Brevo subscription endpoint is a separate flow.
+A successful account sign-in uses Supabase Auth. It does not automatically add the person to a Brevo marketing list. Only connect account sign-ups to a marketing list after adding a clear, optional consent checkbox and recording that consent. Waitlist collection and marketing enrollment are separate flows; this change does not configure or add either integration.
 
 ## 5. Public site configuration
 
