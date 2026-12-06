@@ -865,7 +865,9 @@ async function initAccountPage(){
 
   const status = document.getElementById('accountStatus');
   const params = new URLSearchParams(location.search);
-  const authError = params.get('error_description') || params.get('error');
+  const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const authError = params.get('error_description') || params.get('error')
+    || hashParams.get('error_description') || hashParams.get('error');
   if(authError){
     status.textContent = 'That sign-in link could not be verified. Request a fresh link and try again.';
   }
